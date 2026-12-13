@@ -1,4 +1,5 @@
 #include "settings_dialog.h"
+#include "apps_script_template.h"
 #include "crypto_util.h"
 #include "gdrive.h"
 #include "i18n.h"
@@ -55,9 +56,41 @@ constexpr int IDC_SET_PROXY_PORT = 2033;
 constexpr int IDC_SET_PROXY_AUTH = 2034;
 constexpr int IDC_SET_PROXY_USER = 2035;
 constexpr int IDC_SET_PROXY_PASS = 2036;
+constexpr int IDC_SET_MODE_OAUTH = 2037;
+constexpr int IDC_SET_MODE_SCRIPT = 2038;
+constexpr int IDC_SET_SCRIPT_URL = 2039;
+constexpr int IDC_SET_SCRIPT_TOKEN = 2040;
+constexpr int IDC_SET_COPY_SCRIPT = 2041;
+constexpr int IDC_SET_OPEN_SCRIPT = 2042;
+constexpr int IDC_SET_TEST_SCRIPT = 2043;
 
 constexpr UINT WM_APP_OAUTH_STATUS = WM_APP + 50;
 constexpr UINT WM_APP_OAUTH_FINISHED = WM_APP + 51;
+constexpr UINT WM_APP_SCRIPT_TEST_DONE = WM_APP + 52;
+
+struct ScriptTestPayload {
+    bool ok = false;
+    std::string errorUtf8;
+};
+
+struct ScriptTestCtx {
+    HWND targetHwnd = nullptr;
+    std::string url;
+};
+
+static unsigned __stdcall ScriptTestWorkerProc(void* param) {
+    auto* ctx = static_cast<ScriptTestCtx*>(param);
+    auto* res = new ScriptTestPayload();
+    res->ok = ols::TestAppsScriptBridge(ctx->url, res->errorUtf8);
+    HWND target = ctx->targetHwnd;
+    delete ctx;
+    if (target && IsWindow(target)) {
+        PostMessageW(target, WM_APP_SCRIPT_TEST_DONE, 0, reinterpret_cast<LPARAM>(res));
+    } else {
+        delete res;
+    }
+    return 0;
+}
 
 struct OAuthFinishedPayload {
     bool success = false;
@@ -163,7 +196,7 @@ void SettingsDialog::Open(
 
     dpi_ = GetSystemDpiCompat();
     int w = ScaleDpi(540, dpi_);
-    int h = ScaleDpi(440, dpi_);
+    int h = ScaleDpi(465, dpi_);
 
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
@@ -189,6 +222,11 @@ void SettingsDialog::Open(
 
 void SettingsDialog::Close() {
     CancelOAuthIfRunning();
+    if (scriptTestThread_) {
+        WaitForSingleObject(scriptTestThread_, 2000);
+        CloseHandle(scriptTestThread_);
+        scriptTestThread_ = nullptr;
+    }
     if (hwnd_) {
         HWND h = hwnd_;
         hwnd_ = nullptr;
@@ -197,6 +235,8 @@ void SettingsDialog::Close() {
     if (font_) { DeleteObject(font_); font_ = nullptr; }
     if (fontBold_) { DeleteObject(fontBold_); fontBold_ = nullptr; }
     for (int i = 0; i < 5; ++i) tabCtrls_[i].clear();
+    oauthCtrls_.clear();
+    scriptCtrls_.clear();
 }
 
 void SettingsDialog::CancelOAuthIfRunning() {
@@ -308,42 +348,82 @@ void SettingsDialog::CreateControls() {
     SendMessageW(comboLang_, CB_SETCURSEL, (lang == "en") ? 1 : 0, 0);
 
     // ================= TAB 1: Google Drive =================
-    lblConnStatus_ = mkCtrl(1, L"STATIC", L"", 0, 0, px, py, pw, S(20), 0, true);
+    oauthCtrls_.clear();
+    scriptCtrls_.clear();
 
-    mkCtrl(1, L"STATIC", L"Client ID:", 0, 0, px, py + S(28), S(95), S(20), 0);
-    editClientId_ = mkCtrl(1, L"EDIT", Utf8ToWide(workingCfg_.clientId).c_str(),
-        WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, px + S(100), py + S(25), pw - S(100), S(22), IDC_SET_CLIENT_ID);
+    radioModeOAuth_ = mkCtrl(1, L"BUTTON",
+        LText(lang, L"Yöntem 1: Google OAuth (Tarayıcı)", L"Method 1: Google OAuth (Browser)"),
+        WS_GROUP | WS_TABSTOP | BS_AUTORADIOBUTTON, 0, px, py, S(225), S(22), IDC_SET_MODE_OAUTH, true);
+    radioModeScript_ = mkCtrl(1, L"BUTTON",
+        LText(lang, L"Yöntem 2: Apps Script (Console'suz)", L"Method 2: Apps Script (No Console)"),
+        WS_TABSTOP | BS_AUTORADIOBUTTON, 0, px + S(232), py, pw - S(232), S(22), IDC_SET_MODE_SCRIPT, true);
 
-    mkCtrl(1, L"STATIC", L"Client Secret:", 0, 0, px, py + S(56), S(95), S(20), 0);
-    editClientSecret_ = mkCtrl(1, L"EDIT", Utf8ToWide(workingCfg_.clientSecret).c_str(),
-        WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, px + S(100), py + S(53), pw - S(100), S(22), IDC_SET_CLIENT_SECRET);
+    if (workingCfg_.driveAuthMode == "apps_script") SendMessageW(radioModeScript_, BM_SETCHECK, BST_CHECKED, 0);
+    else SendMessageW(radioModeOAuth_, BM_SETCHECK, BST_CHECKED, 0);
 
-    btnImportJson_ = mkCtrl(1, L"BUTTON", LText(lang, L"OAuth JSON Yükle...", L"Import OAuth JSON..."),
-        WS_TABSTOP | BS_PUSHBUTTON, 0, px, py + S(86), S(150), S(26), IDC_SET_IMPORT_JSON);
-    btnGuide_ = mkCtrl(1, L"BUTTON", LText(lang, L"Kurulum Rehberi", L"Setup Guide"),
-        WS_TABSTOP | BS_PUSHBUTTON, 0, px + S(158), py + S(86), S(125), S(26), IDC_SET_GUIDE);
+    auto addOAuth = [&](HWND c) { oauthCtrls_.push_back(c); return c; };
+    auto addScript = [&](HWND c) { scriptCtrls_.push_back(c); return c; };
 
-    btnConnect_ = mkCtrl(1, L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, 0,
-        px, py + S(120), S(185), S(28), IDC_SET_CONNECT, true);
-    btnDisconnect_ = mkCtrl(1, L"BUTTON", LText(lang, L"Bağlantıyı Kes", L"Disconnect"),
-        WS_TABSTOP | BS_PUSHBUTTON, 0, px + S(193), py + S(120), S(125), S(28), IDC_SET_DISCONNECT);
+    // Panel 1: OAuth
+    lblConnStatus_ = addOAuth(mkCtrl(1, L"STATIC", L"", 0, 0, px, py + S(28), pw, S(20), 0, true));
 
-    mkCtrl(1, L"STATIC", LText(lang, L"Drive Klasörü:", L"Drive Folder:"), 0, 0, px, py + S(162), S(95), S(20), 0);
+    addOAuth(mkCtrl(1, L"STATIC", L"Client ID:", 0, 0, px, py + S(54), S(95), S(20), 0));
+    editClientId_ = addOAuth(mkCtrl(1, L"EDIT", Utf8ToWide(workingCfg_.clientId).c_str(),
+        WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, px + S(100), py + S(51), pw - S(100), S(22), IDC_SET_CLIENT_ID));
+
+    addOAuth(mkCtrl(1, L"STATIC", L"Client Secret:", 0, 0, px, py + S(82), S(95), S(20), 0));
+    editClientSecret_ = addOAuth(mkCtrl(1, L"EDIT", Utf8ToWide(workingCfg_.clientSecret).c_str(),
+        WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, px + S(100), py + S(79), pw - S(100), S(22), IDC_SET_CLIENT_SECRET));
+
+    btnImportJson_ = addOAuth(mkCtrl(1, L"BUTTON", LText(lang, L"OAuth JSON Yükle...", L"Import OAuth JSON..."),
+        WS_TABSTOP | BS_PUSHBUTTON, 0, px, py + S(111), S(150), S(26), IDC_SET_IMPORT_JSON));
+    btnGuide_ = addOAuth(mkCtrl(1, L"BUTTON", LText(lang, L"Kurulum Rehberi", L"Setup Guide"),
+        WS_TABSTOP | BS_PUSHBUTTON, 0, px + S(158), py + S(111), S(125), S(26), IDC_SET_GUIDE));
+
+    btnConnect_ = addOAuth(mkCtrl(1, L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, 0,
+        px, py + S(142), S(245), S(27), IDC_SET_CONNECT, true));
+    btnDisconnect_ = addOAuth(mkCtrl(1, L"BUTTON", LText(lang, L"Bağlantıyı Kes", L"Disconnect"),
+        WS_TABSTOP | BS_PUSHBUTTON, 0, px + S(253), py + S(142), S(120), S(27), IDC_SET_DISCONNECT));
+
+    // Panel 2: Apps Script (Console'suz)
+    addScript(mkCtrl(1, L"STATIC",
+        LText(lang,
+            L"Cloud Console gerektirmez: 1. Kodu kopyalayın  2. script.google.com'da Web App olarak dağıtın (Herkes/Anyone)  3. /exec URL'sini yapıştırın.",
+            L"No Cloud Console needed: 1. Copy code  2. Deploy as Web App (Anyone) on script.google.com  3. Paste /exec URL below."),
+        0, 0, px, py + S(28), pw, S(34), 0));
+
+    addScript(mkCtrl(1, L"STATIC", L"Web App URL:", 0, 0, px, py + S(69), S(112), S(20), 0));
+    editScriptUrl_ = addScript(mkCtrl(1, L"EDIT", Utf8ToWide(workingCfg_.appsScriptUrl).c_str(),
+        WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, px + S(116), py + S(66), pw - S(116), S(22), IDC_SET_SCRIPT_URL));
+
+    addScript(mkCtrl(1, L"STATIC", LText(lang, L"Token (Opsiyonel):", L"Token (Optional):"), 0, 0, px, py + S(98), S(112), S(20), 0));
+    editScriptToken_ = addScript(mkCtrl(1, L"EDIT", Utf8ToWide(workingCfg_.appsScriptToken).c_str(),
+        WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, px + S(116), py + S(95), pw - S(116), S(22), IDC_SET_SCRIPT_TOKEN));
+
+    btnCopyScript_ = addScript(mkCtrl(1, L"BUTTON", LText(lang, L"1. Kodu Kopyala", L"1. Copy Code"),
+        WS_TABSTOP | BS_PUSHBUTTON, 0, px, py + S(130), S(132), S(28), IDC_SET_COPY_SCRIPT, true));
+    btnOpenScript_ = addScript(mkCtrl(1, L"BUTTON", L"2. script.google.com Aç",
+        WS_TABSTOP | BS_PUSHBUTTON, 0, px + S(138), py + S(130), S(162), S(28), IDC_SET_OPEN_SCRIPT));
+    btnTestScript_ = addScript(mkCtrl(1, L"BUTTON", LText(lang, L"3. Bağlantıyı Test Et", L"3. Test Connection"),
+        WS_TABSTOP | BS_PUSHBUTTON, 0, px + S(306), py + S(130), S(156), S(28), IDC_SET_TEST_SCRIPT));
+
+    // Shared lower settings in Tab 1
+    mkCtrl(1, L"STATIC", LText(lang, L"Drive Klasörü:", L"Drive Folder:"), 0, 0, px, py + S(182), S(95), S(20), 0);
     editFolder_ = mkCtrl(1, L"EDIT", Utf8ToWide(workingCfg_.driveFolderName).c_str(),
-        WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, px + S(100), py + S(159), pw - S(100), S(22), IDC_SET_FOLDER);
+        WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, px + S(100), py + S(179), pw - S(100), S(22), IDC_SET_FOLDER);
 
-    mkCtrl(1, L"STATIC", LText(lang, L"Paylaşım İzni:", L"Sharing:"), 0, 0, px, py + S(192), S(95), S(20), 0);
+    mkCtrl(1, L"STATIC", LText(lang, L"Paylaşım İzni:", L"Sharing:"), 0, 0, px, py + S(211), S(95), S(20), 0);
     comboShareMode_ = mkCtrl(1, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, 0,
-        px + S(100), py + S(189), pw - S(100), S(120), IDC_SET_SHARE_MODE);
+        px + S(100), py + S(208), pw - S(100), S(120), IDC_SET_SHARE_MODE);
     SendMessageW(comboShareMode_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(
         LText(lang, L"Kilitsiz — Herkese Açık (Linke sahip herkes görebilir)", L"Unlocked — Public (Anyone with the link)")));
     SendMessageW(comboShareMode_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(
         LText(lang, L"Kilitli — Özel (Sadece Drive hesabınız / izin verdikleriniz)", L"Locked — Private (Only your Drive account)")));
     SendMessageW(comboShareMode_, CB_SETCURSEL, (workingCfg_.shareMode == "private") ? 1 : 0, 0);
 
-    mkCtrl(1, L"STATIC", LText(lang, L"Link Formatı:", L"Link Format:"), 0, 0, px, py + S(222), S(95), S(20), 0);
+    mkCtrl(1, L"STATIC", LText(lang, L"Link Formatı:", L"Link Format:"), 0, 0, px, py + S(240), S(95), S(20), 0);
     comboLinkMode_ = mkCtrl(1, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, 0,
-        px + S(100), py + S(219), pw - S(100), S(120), IDC_SET_LINK_MODE);
+        px + S(100), py + S(237), pw - S(100), S(120), IDC_SET_LINK_MODE);
     SendMessageW(comboLinkMode_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(
         LText(lang, L"Google Drive Önizleme Linki (drive.google.com/file/d/...)", L"Google Drive View Link (drive.google.com/file/d/...)")));
     SendMessageW(comboLinkMode_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(
@@ -352,7 +432,7 @@ void SettingsDialog::CreateControls() {
 
     chkOpenBrowser_ = mkCtrl(1, L"BUTTON",
         LText(lang, L"Yüklemeden sonra linki tarayıcıda otomatik aç", L"Open link in browser after uploading"),
-        WS_TABSTOP | BS_AUTOCHECKBOX, 0, px, py + S(252), pw, S(22), IDC_SET_OPENBROWSER);
+        WS_TABSTOP | BS_AUTOCHECKBOX, 0, px, py + S(268), pw, S(22), IDC_SET_OPENBROWSER);
     SendMessageW(chkOpenBrowser_, BM_SETCHECK, workingCfg_.openBrowserAfterUpload ? BST_CHECKED : BST_UNCHECKED, 0);
 
     // ================= TAB 2: Klavye Kısayolları =================
@@ -498,7 +578,55 @@ void SettingsDialog::SwitchTab(int tabIdx) {
             ShowWindow(h, cmd);
         }
     }
+    if (tabIdx == 1) {
+        RefreshDriveModeUi();
+    }
     InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void SettingsDialog::RefreshDriveModeUi() {
+    if (activeTab_ != 1 || !radioModeScript_) return;
+    bool useScript = (SendMessageW(radioModeScript_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    for (HWND h : oauthCtrls_) ShowWindow(h, useScript ? SW_HIDE : SW_SHOW);
+    for (HWND h : scriptCtrls_) ShowWindow(h, useScript ? SW_SHOW : SW_HIDE);
+}
+
+void SettingsDialog::OnCopyAppsScript() {
+    SetClipboardTextUtf8(hwnd_, kAppsScriptCode);
+    MessageBoxW(hwnd_,
+        LText(workingCfg_.language,
+            L"Apps Script kodu panoya kopyalandı!\n\n"
+            L"Şimdi '2. script.google.com Aç' butonuna tıklayıp Yeni Proje açın, kodu yapıştırın ve 'Dağıtım -> Yeni dağıtım -> Web uygulaması (Erişim: Herkes/Anyone)' ile yayınlayıp verilen /exec URL'sini yapıştırın.",
+            L"Apps Script code copied to clipboard!\n\n"
+            L"Click '2. script.google.com Aç', create a New Project, paste the code, deploy as Web App (Anyone), and paste the /exec URL here."),
+        L"OpenLightshot — Apps Script", MB_ICONINFORMATION | MB_OK);
+}
+
+void SettingsDialog::OnTestAppsScript() {
+    std::string url = WideToUtf8(GetWindowTextStr(editScriptUrl_));
+    if (url.empty()) {
+        MessageBoxW(hwnd_,
+            LText(workingCfg_.language, L"Önce Web App (/exec) URL'sini yapıştırın.", L"Paste your Web App (/exec) URL first."),
+            L"OpenLightshot", MB_ICONWARNING | MB_OK);
+        return;
+    }
+    if (scriptTestThread_) {
+        WaitForSingleObject(scriptTestThread_, 1000);
+        CloseHandle(scriptTestThread_);
+        scriptTestThread_ = nullptr;
+    }
+    EnableWindow(btnTestScript_, FALSE);
+    SetWindowTextW(btnTestScript_, LText(workingCfg_.language, L"Test ediliyor...", L"Testing..."));
+
+    auto* ctx = new ScriptTestCtx();
+    ctx->targetHwnd = hwnd_;
+    ctx->url = url;
+    scriptTestThread_ = StartWorkerThread(ScriptTestWorkerProc, ctx);
+    if (!scriptTestThread_) {
+        delete ctx;
+        EnableWindow(btnTestScript_, TRUE);
+        SetWindowTextW(btnTestScript_, LText(workingCfg_.language, L"3. Bağlantıyı Test Et", L"3. Test Connection"));
+    }
 }
 
 void SettingsDialog::RefreshGeneralUi() {
@@ -759,6 +887,9 @@ void SettingsDialog::OnSave() {
     workingCfg_.language = (langSel == 1) ? "en" : "tr";
 
     // Tab 1: Google Drive
+    workingCfg_.driveAuthMode = (SendMessageW(radioModeScript_, BM_GETCHECK, 0, 0) == BST_CHECKED) ? "apps_script" : "oauth";
+    workingCfg_.appsScriptUrl = WideToUtf8(GetWindowTextStr(editScriptUrl_));
+    workingCfg_.appsScriptToken = WideToUtf8(GetWindowTextStr(editScriptToken_));
     workingCfg_.clientId = WideToUtf8(GetWindowTextStr(editClientId_));
     workingCfg_.clientSecret = WideToUtf8(GetWindowTextStr(editClientSecret_));
     std::string newFolder = WideToUtf8(GetWindowTextStr(editFolder_));
@@ -871,6 +1002,16 @@ LRESULT SettingsDialog::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             RefreshLinkModeUi();
             return 0;
         }
+        if (id == IDC_SET_MODE_OAUTH || id == IDC_SET_MODE_SCRIPT) {
+            RefreshDriveModeUi();
+            return 0;
+        }
+        if (id == IDC_SET_COPY_SCRIPT) { OnCopyAppsScript(); return 0; }
+        if (id == IDC_SET_OPEN_SCRIPT) {
+            ShellExecuteW(nullptr, L"open", L"https://script.google.com/home/start", nullptr, nullptr, SW_SHOWNORMAL);
+            return 0;
+        }
+        if (id == IDC_SET_TEST_SCRIPT) { OnTestAppsScript(); return 0; }
         if (id == IDC_SET_BROWSE_DIR) { OnBrowseDefaultFolder(); return 0; }
         if (id == IDC_SET_IMPORT_JSON) { OnImportJson(); return 0; }
         if (id == IDC_SET_GUIDE) { OnShowGuide(); return 0; }
@@ -920,6 +1061,29 @@ LRESULT SettingsDialog::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             } else {
                 RefreshConnectionUi();
                 MessageBoxW(hwnd_, Utf8ToWide(payload->errorUtf8).c_str(), L"Google Drive Bağlantı Hatası", MB_ICONERROR | MB_OK);
+            }
+            delete payload;
+        }
+        return 0;
+    }
+    case WM_APP_SCRIPT_TEST_DONE: {
+        auto* payload = reinterpret_cast<ScriptTestPayload*>(lParam);
+        if (scriptTestThread_) {
+            WaitForSingleObject(scriptTestThread_, 1000);
+            CloseHandle(scriptTestThread_);
+            scriptTestThread_ = nullptr;
+        }
+        EnableWindow(btnTestScript_, TRUE);
+        SetWindowTextW(btnTestScript_, LText(workingCfg_.language, L"3. Bağlantıyı Test Et", L"3. Test Connection"));
+        if (payload) {
+            if (payload->ok) {
+                MessageBoxW(hwnd_,
+                    LText(workingCfg_.language,
+                        L"Apps Script bağlantısı başarılı! Artık Tamam'a basıp doğrudan Google Drive'a yükleyebilirsiniz.",
+                        L"Apps Script connection succeeded! Click OK and start uploading to Google Drive."),
+                    L"OpenLightshot", MB_ICONINFORMATION | MB_OK);
+            } else {
+                MessageBoxW(hwnd_, Utf8ToWide(payload->errorUtf8).c_str(), L"Apps Script Test", MB_ICONERROR | MB_OK);
             }
             delete payload;
         }

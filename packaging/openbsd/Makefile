@@ -1,7 +1,7 @@
 COMMENT =		open-source Lightshot clone with Google Drive link sharing
 GH_ACCOUNT =		said19605353gemini-cell
 GH_PROJECT =		OpenLightshot
-GH_TAGNAME =		v1.0.0
+GH_TAGNAME =		v1.1.0
 CATEGORIES =		graphics x11
 
 HOMEPAGE =		https://github.com/said19605353gemini-cell/OpenLightshot

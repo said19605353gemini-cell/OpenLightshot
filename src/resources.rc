@@ -5,8 +5,8 @@ IDI_APP_ICON ICON "../assets/app.ico"
 IDR_APP_MANIFEST RT_MANIFEST "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -23,12 +23,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "OpenLightshot Contributors"
             VALUE "FileDescription", "OpenLightshot - Open Source Screenshot & Google Drive Tool"
-            VALUE "FileVersion", "1.0.0.0"
+            VALUE "FileVersion", "1.1.0.0"
             VALUE "InternalName", "OpenLightshot"
             VALUE "LegalCopyright", "MIT License"
             VALUE "OriginalFilename", "OpenLightshot.exe"
             VALUE "ProductName", "OpenLightshot"
-            VALUE "ProductVersion", "1.0.0.0"
+            VALUE "ProductVersion", "1.1.0.0"
         END
     END
     BLOCK "VarFileInfo"

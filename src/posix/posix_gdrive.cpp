@@ -98,6 +98,7 @@ QString PosixGoogleDriveClient::ExtractError(const HttpRes& r) {
 PosixGoogleDriveClient::HttpRes PosixGoogleDriveClient::DoGet(const QString& url, const QString& bearerToken) {
     QNetworkAccessManager nam;
     QNetworkRequest req{ QUrl(url) };
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     if (!bearerToken.isEmpty()) {
         req.setRawHeader("Authorization", "Bearer " + bearerToken.toUtf8());
     }
@@ -142,8 +143,11 @@ PosixGoogleDriveClient::HttpRes PosixGoogleDriveClient::DoPostForm(const QString
 PosixGoogleDriveClient::HttpRes PosixGoogleDriveClient::DoPostJson(const QString& url, const QByteArray& json, const QString& bearerToken) {
     QNetworkAccessManager nam;
     QNetworkRequest req{ QUrl(url) };
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json; charset=utf-8");
-    req.setRawHeader("Authorization", "Bearer " + bearerToken.toUtf8());
+    if (!bearerToken.isEmpty()) {
+        req.setRawHeader("Authorization", "Bearer " + bearerToken.toUtf8());
+    }
     QEventLoop loop;
     QNetworkReply* rep = nam.post(req, json);
     QTimer timer;
@@ -461,6 +465,26 @@ bool PosixGoogleDriveClient::FindOrCreateFolder(PosixConfig& cfg, QString& outFo
     return true;
 }
 
+bool PosixGoogleDriveClient::TestAppsScriptBridge(const QString& url, QString& outError) {
+    QString trimmed = url.trimmed();
+    if (!trimmed.startsWith(QStringLiteral("https://"))) {
+        outError = QStringLiteral("URL 'https://' ile başlamalıdır.");
+        return false;
+    }
+    HttpRes r = DoGet(trimmed);
+    if (!r.ok()) {
+        outError = ExtractError(r);
+        return false;
+    }
+    JsonValue doc;
+    if (!JsonValue::Parse(std::string(r.body.constData(), static_cast<size_t>(r.body.size())), doc) ||
+        !doc.IsObject() || !doc.Get("ok").AsBool(false)) {
+        outError = QStringLiteral("Geçersiz yanıt. Web App erişiminin 'Herkes (Anyone)' olduğundan emin olun.");
+        return false;
+    }
+    return true;
+}
+
 bool PosixGoogleDriveClient::UploadScreenshot(
     PosixConfig& cfg,
     const QByteArray& pngBytes,
@@ -469,6 +493,50 @@ bool PosixGoogleDriveClient::UploadScreenshot(
     QString& outError) {
 
     ApplyPosixProxy(cfg);
+    if (cfg.driveAuthMode == "apps_script") {
+        if (cfg.appsScriptUrl.empty()) {
+            outError = QStringLiteral("Apps Script Web App URL'si ayarlanmamış.");
+            return false;
+        }
+        emit statusChanged(QStringLiteral("Apps Script üzerinden Google Drive'a yükleniyor..."));
+        bool makePublic = (cfg.shareMode != "private");
+
+        JsonValue req = JsonValue::MakeObject();
+        req.Set("fileName", JsonValue(fileName));
+        req.Set("folderName", JsonValue(cfg.driveFolderName.empty() ? std::string("OpenLightshot") : cfg.driveFolderName));
+        req.Set("shareMode", JsonValue(makePublic ? std::string("public") : std::string("private")));
+        req.Set("linkMode", JsonValue(cfg.linkMode));
+        req.Set("token", JsonValue(cfg.appsScriptToken));
+        req.Set("imageBase64", JsonValue(Base64Encode(
+            reinterpret_cast<const uint8_t*>(pngBytes.constData()),
+            static_cast<size_t>(pngBytes.size()))));
+
+        HttpRes r = DoPostJson(
+            QString::fromStdString(cfg.appsScriptUrl),
+            QByteArray::fromStdString(req.Dump(false)),
+            QString());
+        if (!r.ok()) {
+            outError = QStringLiteral("Apps Script hatası: ") + ExtractError(r);
+            return false;
+        }
+        JsonValue doc;
+        if (!JsonValue::Parse(std::string(r.body.constData(), static_cast<size_t>(r.body.size())), doc) ||
+            !doc.IsObject() || !doc.Get("ok").AsBool(false)) {
+            std::string msg = doc.Get("error").AsString();
+            outError = msg.empty()
+                ? QStringLiteral("Apps Script geçersiz yanıt döndürdü.")
+                : QStringLiteral("Apps Script hatası: ") + QString::fromStdString(msg);
+            return false;
+        }
+        outResult.fileId = doc.Get("id").AsString();
+        outResult.fileName = doc.Get("name").AsStringOr(fileName);
+        outResult.viewUrl = doc.Get("viewUrl").AsString();
+        outResult.publicUrl = doc.Get("publicUrl").AsString();
+        if (outResult.publicUrl.empty()) outResult.publicUrl = outResult.viewUrl;
+        outResult.isPublic = doc.Has("isPublic") ? doc.Get("isPublic").AsBool(makePublic) : makePublic;
+        return !outResult.publicUrl.empty();
+    }
+
     emit statusChanged(QStringLiteral("Google Drive oturumu doğrulanıyor..."));
     if (!EnsureValidToken(cfg, false, outError)) return false;
 

@@ -1,5 +1,5 @@
 pkgname=openlightshot
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Open-source Lightshot clone with Google Drive public/private link sharing"
 arch=('x86_64')

@@ -42,7 +42,18 @@ bool StartGoogleOAuthFlow(
 // Refresh access token if expired or forceRefresh is true
 bool EnsureValidAccessToken(AppConfig& config, bool forceRefresh, std::string& outError);
 
-// Upload PNG bytes to Google Drive, create "anyone/reader" permission, and return shareable link
+// Parse JSON response returned by OpenLightshot Google Apps Script Bridge
+bool ParseAppsScriptUploadResponse(
+    const std::string& body,
+    const std::string& fallbackName,
+    bool fallbackPublic,
+    DriveUploadResult& outResult,
+    std::string& outError);
+
+// Test connectivity to a deployed Google Apps Script Web App (/exec) URL
+bool TestAppsScriptBridge(const std::string& url, std::string& outError);
+
+// Upload PNG bytes to Google Drive (OAuth or Apps Script), set sharing, and return link
 bool UploadScreenshotAndCreatePublicLink(
     AppConfig& config,
     const std::vector<uint8_t>& pngBytes,

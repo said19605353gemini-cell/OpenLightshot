@@ -93,6 +93,12 @@ bool LoadPosixConfig(PosixConfig& outCfg) {
     if (root.Has("refresh_token")) outCfg.refreshToken = root.Get("refresh_token").AsString();
     if (root.Has("token_expiry_epoch")) outCfg.tokenExpiryEpoch = root.Get("token_expiry_epoch").AsInt64(0);
     if (root.Has("account_email")) outCfg.accountEmail = root.Get("account_email").AsString();
+    if (root.Has("drive_auth_mode")) {
+        std::string dm = root.Get("drive_auth_mode").AsString();
+        if (dm == "oauth" || dm == "apps_script") outCfg.driveAuthMode = dm;
+    }
+    if (root.Has("apps_script_url")) outCfg.appsScriptUrl = root.Get("apps_script_url").AsString();
+    if (root.Has("apps_script_token")) outCfg.appsScriptToken = root.Get("apps_script_token").AsString();
     if (root.Has("drive_folder_name")) {
         std::string f = root.Get("drive_folder_name").AsString();
         if (!f.empty()) outCfg.driveFolderName = f;
@@ -178,6 +184,9 @@ bool SavePosixConfig(const PosixConfig& cfg) {
     root.Set("refresh_token", JsonValue(cfg.refreshToken));
     root.Set("token_expiry_epoch", JsonValue(cfg.tokenExpiryEpoch));
     root.Set("account_email", JsonValue(cfg.accountEmail));
+    root.Set("drive_auth_mode", JsonValue(cfg.driveAuthMode == "apps_script" ? std::string("apps_script") : std::string("oauth")));
+    root.Set("apps_script_url", JsonValue(cfg.appsScriptUrl));
+    root.Set("apps_script_token", JsonValue(cfg.appsScriptToken));
     root.Set("drive_folder_name", JsonValue(cfg.driveFolderName.empty() ? std::string("OpenLightshot") : cfg.driveFolderName));
     root.Set("drive_folder_id", JsonValue(cfg.driveFolderId));
     root.Set("share_mode", JsonValue(cfg.shareMode == "private" ? std::string("private") : std::string("public")));

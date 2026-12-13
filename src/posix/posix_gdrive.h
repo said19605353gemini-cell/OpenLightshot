@@ -30,6 +30,7 @@ public:
 
     bool StartOAuthFlow(PosixConfig& cfg, QString& outError, QObject* statusReceiver = nullptr);
     void CancelOAuth();
+    bool TestAppsScriptBridge(const QString& url, QString& outError);
 
     bool UploadScreenshot(
         PosixConfig& cfg,

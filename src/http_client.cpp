@@ -147,6 +147,9 @@ HttpResponse ExecuteRequest(
         return resp;
     }
 
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+
     if (proxy.mode == "manual" && proxy.useAuth && !proxy.user.empty()) {
         std::wstring wUser = Utf8ToWide(proxy.user);
         std::wstring wPass = Utf8ToWide(proxy.pass);

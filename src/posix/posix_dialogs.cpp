@@ -1,4 +1,5 @@
 #include "posix_dialogs.h"
+#include "../apps_script_template.h"
 #include "../i18n.h"
 
 #include <QApplication>
@@ -11,6 +12,7 @@
 #include <QHeaderView>
 #include <QMessageBox>
 #include <QScreen>
+#include <QStackedWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -210,37 +212,92 @@ void PosixSettingsDialog::BuildUi() {
     l0->addStretch();
     connect(chkAutoCopy_, &QCheckBox::toggled, chkAutoClose_, &QWidget::setEnabled);
 
-    // Tab 1: Google Drive
+    // Tab 1: Google Drive (Method 1: OAuth + Method 2: Apps Script)
     auto* t1 = new QWidget(this);
     auto* l1 = new QVBoxLayout(t1);
-    lblConnStatus_ = new QLabel(t1);
+
+    auto* modeRow = new QHBoxLayout();
+    radModeOAuth_ = new QRadioButton(WToQ(LText(lang, L"Yöntem 1: Google OAuth (Tarayıcı)", L"Method 1: Google OAuth (Browser)")), t1);
+    radModeScript_ = new QRadioButton(WToQ(LText(lang, L"Yöntem 2: Apps Script (Console'suz)", L"Method 2: Apps Script (No Console)")), t1);
+    if (working_.driveAuthMode == "apps_script") radModeScript_->setChecked(true);
+    else radModeOAuth_->setChecked(true);
+    modeRow->addWidget(radModeOAuth_);
+    modeRow->addWidget(radModeScript_);
+    l1->addLayout(modeRow);
+
+    auto* stack = new QStackedWidget(t1);
+
+    // Panel 0: OAuth
+    oauthPanel_ = new QWidget(stack);
+    auto* ol = new QVBoxLayout(oauthPanel_);
+    ol->setContentsMargins(0, 4, 0, 4);
+    lblConnStatus_ = new QLabel(oauthPanel_);
     QFont bf = lblConnStatus_->font();
     bf.setBold(true);
     lblConnStatus_->setFont(bf);
-    l1->addWidget(lblConnStatus_);
+    ol->addWidget(lblConnStatus_);
 
     auto* f1 = new QFormLayout();
-    editClientId_ = new QLineEdit(QString::fromStdString(working_.clientId), t1);
-    editClientSecret_ = new QLineEdit(QString::fromStdString(working_.clientSecret), t1);
+    editClientId_ = new QLineEdit(QString::fromStdString(working_.clientId), oauthPanel_);
+    editClientSecret_ = new QLineEdit(QString::fromStdString(working_.clientSecret), oauthPanel_);
     f1->addRow(QStringLiteral("Client ID:"), editClientId_);
     f1->addRow(QStringLiteral("Client Secret:"), editClientSecret_);
-    l1->addLayout(f1);
+    ol->addLayout(f1);
 
     auto* jsonRow = new QHBoxLayout();
-    auto* btnJson = new QPushButton(WToQ(LText(lang, L"OAuth JSON Yükle...", L"Import OAuth JSON...")), t1);
-    auto* btnGuide = new QPushButton(WToQ(LText(lang, L"Kurulum Rehberi", L"Setup Guide")), t1);
+    auto* btnJson = new QPushButton(WToQ(LText(lang, L"OAuth JSON Yükle...", L"Import OAuth JSON...")), oauthPanel_);
+    auto* btnGuide = new QPushButton(WToQ(LText(lang, L"Kurulum Rehberi", L"Setup Guide")), oauthPanel_);
     jsonRow->addWidget(btnJson);
     jsonRow->addWidget(btnGuide);
     jsonRow->addStretch();
-    l1->addLayout(jsonRow);
+    ol->addLayout(jsonRow);
 
     auto* connRow = new QHBoxLayout();
-    btnConnect_ = new QPushButton(t1);
-    btnDisconnect_ = new QPushButton(WToQ(LText(lang, L"Bağlantıyı Kes", L"Disconnect")), t1);
+    btnConnect_ = new QPushButton(oauthPanel_);
+    btnDisconnect_ = new QPushButton(WToQ(LText(lang, L"Bağlantıyı Kes", L"Disconnect")), oauthPanel_);
     connRow->addWidget(btnConnect_);
     connRow->addWidget(btnDisconnect_);
     connRow->addStretch();
-    l1->addLayout(connRow);
+    ol->addLayout(connRow);
+
+    // Panel 1: Apps Script
+    scriptPanel_ = new QWidget(stack);
+    auto* sl = new QVBoxLayout(scriptPanel_);
+    sl->setContentsMargins(0, 4, 0, 4);
+    auto* lblScriptDesc = new QLabel(WToQ(LText(lang,
+        L"Cloud Console gerekmez: 1. Kodu kopyalayın  2. script.google.com'da Web App (Herkes/Anyone) olarak dağıtın  3. /exec URL'sini yapıştırın.",
+        L"No Cloud Console needed: 1. Copy code  2. Deploy Web App (Anyone) on script.google.com  3. Paste /exec URL below.")), scriptPanel_);
+    lblScriptDesc->setWordWrap(true);
+    sl->addWidget(lblScriptDesc);
+
+    auto* f1s = new QFormLayout();
+    editScriptUrl_ = new QLineEdit(QString::fromStdString(working_.appsScriptUrl), scriptPanel_);
+    editScriptToken_ = new QLineEdit(QString::fromStdString(working_.appsScriptToken), scriptPanel_);
+    f1s->addRow(QStringLiteral("Web App URL:"), editScriptUrl_);
+    f1s->addRow(WToQ(LText(lang, L"Token (Opsiyonel):", L"Token (Optional):")), editScriptToken_);
+    sl->addLayout(f1s);
+
+    auto* scriptBtnRow = new QHBoxLayout();
+    auto* btnCopyScript = new QPushButton(WToQ(LText(lang, L"1. Kodu Kopyala", L"1. Copy Code")), scriptPanel_);
+    auto* btnOpenScript = new QPushButton(QStringLiteral("2. script.google.com Aç"), scriptPanel_);
+    btnTestScript_ = new QPushButton(WToQ(LText(lang, L"3. Bağlantıyı Test Et", L"3. Test Connection")), scriptPanel_);
+    scriptBtnRow->addWidget(btnCopyScript);
+    scriptBtnRow->addWidget(btnOpenScript);
+    scriptBtnRow->addWidget(btnTestScript_);
+    sl->addLayout(scriptBtnRow);
+
+    stack->addWidget(oauthPanel_);
+    stack->addWidget(scriptPanel_);
+    stack->setCurrentIndex(working_.driveAuthMode == "apps_script" ? 1 : 0);
+    l1->addWidget(stack);
+
+    connect(radModeOAuth_, &QRadioButton::toggled, this, [stack](bool on) { if (on) stack->setCurrentIndex(0); });
+    connect(radModeScript_, &QRadioButton::toggled, this, [stack](bool on) { if (on) stack->setCurrentIndex(1); });
+    connect(btnCopyScript, &QPushButton::clicked, this, &PosixSettingsDialog::OnCopyAppsScript);
+    connect(btnOpenScript, &QPushButton::clicked, this, []() {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://script.google.com/home/start")));
+    });
+    connect(btnTestScript_, &QPushButton::clicked, this, &PosixSettingsDialog::OnTestAppsScript);
 
     auto* f1b = new QFormLayout();
     editFolder_ = new QLineEdit(QString::fromStdString(working_.driveFolderName), t1);
@@ -465,6 +522,28 @@ void PosixSettingsDialog::OnShowGuide() {
                        "5. 'OAuth JSON Yukle...' ile secip 'Google Hesabini Bagla'ya tiklayin."));
 }
 
+void PosixSettingsDialog::OnCopyAppsScript() {
+    QGuiApplication::clipboard()->setText(QString::fromUtf8(kAppsScriptCode));
+    QMessageBox::information(this, QStringLiteral("OpenLightshot — Apps Script"),
+        WToQ(LText(working_.language,
+            L"Apps Script kodu panoya kopyalandı! '2. script.google.com Aç' ile yeni proje oluşturup yapıştırın ve Web App (Anyone) olarak dağıtın.",
+            L"Apps Script code copied! Open script.google.com, paste into a new project, and deploy as Web App (Anyone).")));
+}
+
+void PosixSettingsDialog::OnTestAppsScript() {
+    QString url = editScriptUrl_->text().trimmed();
+    btnTestScript_->setEnabled(false);
+    QString err;
+    bool ok = oauthClient_->TestAppsScriptBridge(url, err);
+    btnTestScript_->setEnabled(true);
+    if (ok) {
+        QMessageBox::information(this, QStringLiteral("OpenLightshot"),
+            WToQ(LText(working_.language, L"Apps Script bağlantısı başarılı!", L"Apps Script connection succeeded!")));
+    } else {
+        QMessageBox::critical(this, QStringLiteral("Apps Script Test"), err);
+    }
+}
+
 void PosixSettingsDialog::OnBrowseFolder() {
     QString dir = QFileDialog::getExistingDirectory(this, WToQ(LText(working_.language, L"Klasör Seç", L"Select Folder")));
     if (!dir.isEmpty()) editDefaultDir_->setText(dir);
@@ -475,6 +554,9 @@ void PosixSettingsDialog::OnToggleConnect() {
         oauthClient_->CancelOAuth();
         return;
     }
+    working_.driveAuthMode = radModeScript_->isChecked() ? "apps_script" : "oauth";
+    working_.appsScriptUrl = editScriptUrl_->text().trimmed().toStdString();
+    working_.appsScriptToken = editScriptToken_->text().toStdString();
     working_.clientId = editClientId_->text().trimmed().toStdString();
     working_.clientSecret = editClientSecret_->text().trimmed().toStdString();
     if (working_.clientId.empty()) {
@@ -508,6 +590,9 @@ void PosixSettingsDialog::OnSave() {
     working_.captureCursor = chkCaptureCursor_->isChecked();
     working_.language = comboLang_->currentData().toString().toStdString();
 
+    working_.driveAuthMode = radModeScript_->isChecked() ? "apps_script" : "oauth";
+    working_.appsScriptUrl = editScriptUrl_->text().trimmed().toStdString();
+    working_.appsScriptToken = editScriptToken_->text().toStdString();
     working_.clientId = editClientId_->text().trimmed().toStdString();
     working_.clientSecret = editClientSecret_->text().trimmed().toStdString();
     std::string nf = editFolder_->text().trimmed().toStdString();

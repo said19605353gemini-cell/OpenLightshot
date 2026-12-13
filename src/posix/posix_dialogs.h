@@ -63,6 +63,8 @@ private:
     void OnImportJson();
     void OnToggleConnect();
     void OnShowGuide();
+    void OnCopyAppsScript();
+    void OnTestAppsScript();
     void OnBrowseFolder();
     void OnSave();
 
@@ -82,11 +84,18 @@ private:
     QComboBox* comboLang_ = nullptr;
 
     // Tab 1
+    QRadioButton* radModeOAuth_ = nullptr;
+    QRadioButton* radModeScript_ = nullptr;
+    QWidget* oauthPanel_ = nullptr;
+    QWidget* scriptPanel_ = nullptr;
     QLabel* lblConnStatus_ = nullptr;
     QLineEdit* editClientId_ = nullptr;
     QLineEdit* editClientSecret_ = nullptr;
     QPushButton* btnConnect_ = nullptr;
     QPushButton* btnDisconnect_ = nullptr;
+    QLineEdit* editScriptUrl_ = nullptr;
+    QLineEdit* editScriptToken_ = nullptr;
+    QPushButton* btnTestScript_ = nullptr;
     QLineEdit* editFolder_ = nullptr;
     QComboBox* comboShareMode_ = nullptr;
     QComboBox* comboLinkMode_ = nullptr;

@@ -159,6 +159,50 @@ void TestConfigDefaultsAndCaptureWithCursor() {
     Check(scr.vw > 0 && scr.vh > 0, "Captured virtual screen has positive dimensions");
 }
 
+void TestDriveAuthModesAndAppsScriptParser() {
+    using namespace ols;
+
+    AppConfig cfg;
+    Check(cfg.driveAuthMode == "oauth", "AppConfig default driveAuthMode is oauth");
+    Check(!cfg.IsConnected(), "Disconnected by default");
+
+    cfg.refreshToken = "1//test-refresh";
+    Check(cfg.IsConnected(), "OAuth mode connected when refreshToken present");
+
+    cfg.driveAuthMode = "apps_script";
+    Check(!cfg.IsConnected(), "Apps Script mode disconnected when URL empty");
+
+    cfg.appsScriptUrl = "https://script.google.com/macros/s/AKfycbTest/exec";
+    Check(cfg.IsConnected(), "Apps Script mode connected when URL present");
+
+    DriveUploadResult res;
+    std::string err;
+    const std::string pubJson =
+        R"({"ok":true,"id":"1FileIdPub","name":"shot.png",)"
+        R"("viewUrl":"https://drive.google.com/file/d/1FileIdPub/view?usp=sharing",)"
+        R"("publicUrl":"https://drive.google.com/file/d/1FileIdPub/view?usp=sharing",)"
+        R"("isPublic":true})";
+    Check(ParseAppsScriptUploadResponse(pubJson, "fallback.png", false, res, err),
+          "ParseAppsScriptUploadResponse parses public response");
+    Check(res.fileId == "1FileIdPub" && res.fileName == "shot.png" && res.isPublic,
+          "Apps Script public result fields match");
+
+    DriveUploadResult privRes;
+    const std::string privJson = R"({"ok":true,"id":"1FileIdPriv","isPublic":false})";
+    Check(ParseAppsScriptUploadResponse(privJson, "fallback.png", true, privRes, err),
+          "ParseAppsScriptUploadResponse parses minimal private response");
+    Check(privRes.fileId == "1FileIdPriv" && privRes.fileName == "fallback.png" &&
+              !privRes.isPublic &&
+              privRes.publicUrl == "https://drive.google.com/file/d/1FileIdPriv/view?usp=sharing",
+          "Apps Script fallback URL and private flag applied");
+
+    DriveUploadResult errRes;
+    const std::string failJson = R"({"ok":false,"error":"Token uyusmuyor"})";
+    Check(!ParseAppsScriptUploadResponse(failJson, "fallback.png", true, errRes, err) &&
+              err.find("Token uyusmuyor") != std::string::npos,
+          "ParseAppsScriptUploadResponse rejects ok:false with error message");
+}
+
 } // namespace
 
 int main() {
@@ -172,6 +216,7 @@ int main() {
     TestClientSecretImport();
     TestGeometryAndPngRender();
     TestConfigDefaultsAndCaptureWithCursor();
+    TestDriveAuthModesAndAppsScriptParser();
 
     if (gdipToken) {
         Gdiplus::GdiplusShutdown(gdipToken);

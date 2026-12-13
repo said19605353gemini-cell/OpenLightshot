@@ -3,7 +3,7 @@ set -eu
 
 BUILD_DIR="${1:-build-freebsd}"
 OUT_DIR="${2:-dist-freebsd}"
-VERSION="1.0.0"
+VERSION="1.1.0"
 ABI="$(pkg config ABI)"
 QT6_VER="$(pkg query '%v' qt6-base || echo '6.7.0')"
 

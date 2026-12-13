@@ -28,6 +28,7 @@ constexpr int HOTKEY_INSTANT_UPLOAD_ID = 4;
 
 constexpr int IDM_CAPTURE = 4001;
 constexpr int IDM_CONNECT_GOOGLE = 4005;
+constexpr int IDM_SETUP_SCRIPT = 4006;
 constexpr int IDM_HISTORY = 4002;
 constexpr int IDM_SETTINGS = 4003;
 constexpr int IDM_EXIT = 4004;
@@ -201,13 +202,20 @@ void App::ShowTrayMenu() {
     const std::string& lang = config_.language;
     AppendMenuW(menu, MF_STRING, IDM_CAPTURE, LText(lang, L"Ekran Görüntüsü Al", L"Take a screenshot"));
     if (config_.IsConnected()) {
-        std::wstring label = L"Google Drive: " + (config_.accountEmail.empty()
-            ? std::wstring(LText(lang, L"Bağlı", L"Connected"))
-            : Utf8ToWide(config_.accountEmail));
+        std::wstring label;
+        if (config_.driveAuthMode == "apps_script") {
+            label = LText(lang, L"Google Drive: Apps Script (Bağlı)", L"Google Drive: Apps Script (Connected)");
+        } else {
+            label = L"Google Drive: " + (config_.accountEmail.empty()
+                ? std::wstring(LText(lang, L"Bağlı", L"Connected"))
+                : Utf8ToWide(config_.accountEmail));
+        }
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, label.c_str());
     } else {
         AppendMenuW(menu, MF_STRING, IDM_CONNECT_GOOGLE,
-            LText(lang, L"Google Hesabını Bağla (Tarayıcıda Aç)", L"Connect Google Account (Open Browser)"));
+            LText(lang, L"Google Hesabını Bağla (OAuth — Tarayıcı)", L"Connect Google Account (OAuth — Browser)"));
+        AppendMenuW(menu, MF_STRING, IDM_SETUP_SCRIPT,
+            LText(lang, L"Apps Script Köprüsü Kur (Console'suz)...", L"Setup Apps Script Bridge (No Console)..."));
     }
     AppendMenuW(menu, MF_STRING, IDM_HISTORY, LText(lang, L"Yükleme Geçmişi...", L"Upload History..."));
     AppendMenuW(menu, MF_STRING, IDM_SETTINGS, LText(lang, L"Seçenekler...", L"Options..."));
@@ -737,6 +745,7 @@ LRESULT App::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         int id = LOWORD(wParam);
         if (id == IDM_CAPTURE) { StartCapture(); return 0; }
         if (id == IDM_CONNECT_GOOGLE) { StartDirectBrowserOAuth(); return 0; }
+        if (id == IDM_SETUP_SCRIPT) { OpenSettings(1); return 0; }
         if (id == IDM_HISTORY) { OpenHistory(); return 0; }
         if (id == IDM_SETTINGS) { OpenSettings(0); return 0; }
         if (id == IDM_EXIT) {

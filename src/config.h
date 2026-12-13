@@ -24,6 +24,10 @@ struct AppConfig {
     int64_t tokenExpiryEpoch = 0;
     std::string accountEmail;
 
+    std::string driveAuthMode = "oauth"; // "oauth" or "apps_script"
+    std::string appsScriptUrl;
+    std::string appsScriptToken;
+
     std::string driveFolderName = "OpenLightshot";
     std::string driveFolderId;
     std::string shareMode = "public"; // "public" (Kilitsiz) or "private" (Kilitli)
@@ -67,6 +71,9 @@ struct AppConfig {
     std::string proxyPass;
 
     bool IsConnected() const {
+        if (driveAuthMode == "apps_script") {
+            return !appsScriptUrl.empty();
+        }
         return !refreshToken.empty() || !accessToken.empty();
     }
 

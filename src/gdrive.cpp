@@ -508,6 +508,67 @@ bool EnsureValidAccessToken(AppConfig& config, bool forceRefresh, std::string& o
     return true;
 }
 
+bool ParseAppsScriptUploadResponse(
+    const std::string& body,
+    const std::string& fallbackName,
+    bool fallbackPublic,
+    DriveUploadResult& outResult,
+    std::string& outError) {
+
+    JsonValue doc;
+    std::string parseErr;
+    if (!JsonValue::Parse(body, doc, &parseErr) || !doc.IsObject()) {
+        outError = "Apps Script geçersiz yanıt döndürdü. Web App erişiminin 'Herkes (Anyone)' olduğundan emin olun.";
+        return false;
+    }
+    if (!doc.Get("ok").AsBool(false)) {
+        std::string err = doc.Get("error").AsString();
+        outError = !err.empty() ? ("Apps Script hatası: " + err) : "Apps Script yüklemesi başarısız.";
+        return false;
+    }
+
+    std::string id = doc.Get("id").AsString();
+    std::string pubUrl = doc.Get("publicUrl").AsString();
+    std::string viewUrl = doc.Get("viewUrl").AsString();
+    if (pubUrl.empty() && !viewUrl.empty()) pubUrl = viewUrl;
+    if (pubUrl.empty() && !id.empty()) {
+        pubUrl = "https://drive.google.com/file/d/" + id + "/view?usp=sharing";
+    }
+    if (pubUrl.empty()) {
+        outError = "Apps Script yanıtında paylaşım linki bulunamadı.";
+        return false;
+    }
+
+    outResult.fileId = id;
+    outResult.fileName = doc.Get("name").AsStringOr(fallbackName);
+    outResult.publicUrl = pubUrl;
+    outResult.viewUrl = !viewUrl.empty() ? viewUrl : pubUrl;
+    outResult.isPublic = doc.Has("isPublic") ? doc.Get("isPublic").AsBool(fallbackPublic) : fallbackPublic;
+    return true;
+}
+
+bool TestAppsScriptBridge(const std::string& url, std::string& outError) {
+    if (url.empty()) {
+        outError = "Web App URL boş.";
+        return false;
+    }
+    if (url.compare(0, 8, "https://") != 0) {
+        outError = "URL 'https://' ile başlamalıdır (ör. https://script.google.com/macros/s/.../exec).";
+        return false;
+    }
+    HttpResponse resp = HttpClient::Get(url);
+    if (!resp.Is2xx()) {
+        outError = !resp.errorMessage.empty() ? resp.errorMessage : ("HTTP " + std::to_string(resp.statusCode));
+        return false;
+    }
+    JsonValue doc;
+    if (!JsonValue::Parse(resp.body, doc) || !doc.IsObject() || !doc.Get("ok").AsBool(false)) {
+        outError = "Geçersiz yanıt. Google Apps Script dağıtımında 'Erişimi olanlar: Herkes (Anyone)' seçili olmalıdır.";
+        return false;
+    }
+    return true;
+}
+
 bool UploadScreenshotAndCreatePublicLink(
     AppConfig& config,
     const std::vector<uint8_t>& pngBytes,
@@ -520,6 +581,30 @@ bool UploadScreenshotAndCreatePublicLink(
     if (pngBytes.empty()) {
         outError = "Yüklenecek görsel verisi boş.";
         return false;
+    }
+
+    if (config.driveAuthMode == "apps_script") {
+        if (config.appsScriptUrl.empty()) {
+            outError = "Google Apps Script Web App URL'si ayarlanmamış.";
+            return false;
+        }
+        NotifyStatus(progressCb, progressUserData, "Apps Script üzerinden Google Drive'a yükleniyor...");
+        bool makePublic = (config.shareMode != "private");
+
+        JsonValue req = JsonValue::MakeObject();
+        req.Set("fileName", JsonValue(fileName));
+        req.Set("folderName", JsonValue(config.driveFolderName.empty() ? std::string("OpenLightshot") : config.driveFolderName));
+        req.Set("shareMode", JsonValue(makePublic ? std::string("public") : std::string("private")));
+        req.Set("linkMode", JsonValue(config.linkMode));
+        req.Set("token", JsonValue(config.appsScriptToken));
+        req.Set("imageBase64", JsonValue(Base64Encode(pngBytes.data(), pngBytes.size())));
+
+        HttpResponse resp = HttpClient::PostJson(config.appsScriptUrl, req.Dump(false));
+        if (!resp.Is2xx()) {
+            outError = !resp.errorMessage.empty() ? resp.errorMessage : ("Apps Script HTTP " + std::to_string(resp.statusCode));
+            return false;
+        }
+        return ParseAppsScriptUploadResponse(resp.body, fileName, makePublic, outResult, outError);
     }
 
     NotifyStatus(progressCb, progressUserData, "Google Drive oturumu doğrulanıyor...");

@@ -31,6 +31,7 @@ private:
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     void CreateControls();
     void SwitchTab(int tabIdx);
+    void RefreshDriveModeUi();
     void RefreshConnectionUi();
     void RefreshLinkModeUi();
     void RefreshGeneralUi();
@@ -40,6 +41,8 @@ private:
     void OnImportJson();
     void OnToggleConnect();
     void OnShowGuide();
+    void OnCopyAppsScript();
+    void OnTestAppsScript();
     void OnBrowseDefaultFolder();
     void OnSave();
     void CancelOAuthIfRunning();
@@ -69,6 +72,11 @@ private:
     HWND comboLang_ = nullptr;
 
     // Tab 1: Google Drive
+    HWND radioModeOAuth_ = nullptr;
+    HWND radioModeScript_ = nullptr;
+    std::vector<HWND> oauthCtrls_;
+    std::vector<HWND> scriptCtrls_;
+
     HWND lblConnStatus_ = nullptr;
     HWND editClientId_ = nullptr;
     HWND editClientSecret_ = nullptr;
@@ -76,6 +84,13 @@ private:
     HWND btnGuide_ = nullptr;
     HWND btnConnect_ = nullptr;
     HWND btnDisconnect_ = nullptr;
+
+    HWND editScriptUrl_ = nullptr;
+    HWND editScriptToken_ = nullptr;
+    HWND btnCopyScript_ = nullptr;
+    HWND btnOpenScript_ = nullptr;
+    HWND btnTestScript_ = nullptr;
+
     HWND editFolder_ = nullptr;
     HWND comboShareMode_ = nullptr;
     HWND comboLinkMode_ = nullptr;
@@ -117,6 +132,7 @@ private:
     HANDLE oauthThread_ = nullptr;
     HANDLE oauthCancelEvent_ = nullptr;
     bool oauthRunning_ = false;
+    HANDLE scriptTestThread_ = nullptr;
 };
 
 } // namespace ols

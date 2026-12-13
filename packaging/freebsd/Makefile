@@ -1,5 +1,5 @@
 PORTNAME=	openlightshot
-DISTVERSION=	1.0.0
+DISTVERSION=	1.1.0
 CATEGORIES=	graphics deskutils
 MASTER_SITES=	https://github.com/said19605353gemini-cell/OpenLightshot/archive/refs/tags/
 DISTNAME=	v${DISTVERSION}

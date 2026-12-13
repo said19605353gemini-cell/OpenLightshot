@@ -60,6 +60,16 @@ bool LoadConfig(AppConfig& outConfig) {
     if (root.Has("account_email")) {
         outConfig.accountEmail = root.Get("account_email").AsString();
     }
+    if (root.Has("drive_auth_mode")) {
+        std::string dm = root.Get("drive_auth_mode").AsString();
+        if (dm == "oauth" || dm == "apps_script") outConfig.driveAuthMode = dm;
+    }
+    if (root.Has("apps_script_url")) {
+        outConfig.appsScriptUrl = root.Get("apps_script_url").AsString();
+    }
+    if (root.Has("apps_script_token")) {
+        outConfig.appsScriptToken = DpapiUnprotectString(root.Get("apps_script_token").AsString());
+    }
     if (root.Has("drive_folder_name")) {
         std::string fn = root.Get("drive_folder_name").AsString();
         if (!fn.empty()) outConfig.driveFolderName = fn;
@@ -186,6 +196,9 @@ bool SaveConfig(const AppConfig& config) {
     root.Set("refresh_token", JsonValue(DpapiProtectString(config.refreshToken)));
     root.Set("token_expiry_epoch", JsonValue(config.tokenExpiryEpoch));
     root.Set("account_email", JsonValue(config.accountEmail));
+    root.Set("drive_auth_mode", JsonValue(config.driveAuthMode == "apps_script" ? std::string("apps_script") : std::string("oauth")));
+    root.Set("apps_script_url", JsonValue(config.appsScriptUrl));
+    root.Set("apps_script_token", JsonValue(DpapiProtectString(config.appsScriptToken)));
     root.Set("drive_folder_name", JsonValue(config.driveFolderName.empty() ? std::string("OpenLightshot") : config.driveFolderName));
     root.Set("drive_folder_id", JsonValue(config.driveFolderId));
     root.Set("share_mode", JsonValue(config.shareMode == "private" ? std::string("private") : std::string("public")));
