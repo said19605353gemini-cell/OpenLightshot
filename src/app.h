@@ -55,6 +55,7 @@ private:
     static void OnSettingsSaved(const AppConfig& newConfig, void* userData);
     static void OnToastOpenSettings(void* userData);
     static unsigned __stdcall UploadWorkerProc(void* param);
+    static unsigned __stdcall DirectOAuthWorkerProc(void* param);
     static void UploadProgressBridge(const std::string& statusUtf8, void* userData);
 
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -67,10 +68,11 @@ private:
     void ApplyProxySettings();
 
     void StartCapture();
+    void StartDirectBrowserOAuth();
     void InstantFullScreenSave();
     void InstantFullScreenUpload();
     void BeginUploadPng(const std::vector<uint8_t>& pngBytes, int width, int height, bool sharePublic, UploadAction action);
-    void OpenSettings();
+    void OpenSettings(int initialTab = 0);
     void OpenHistory();
 
     HINSTANCE hInst_ = nullptr;
@@ -87,6 +89,8 @@ private:
 
     HANDLE uploadThread_ = nullptr;
     bool uploadRunning_ = false;
+    HANDLE directOAuthThread_ = nullptr;
+    bool directOAuthRunning_ = false;
 
     // Pending screenshot if user clicked Upload before connecting Google Drive
     std::vector<uint8_t> pendingPng_;

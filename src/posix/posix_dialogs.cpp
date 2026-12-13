@@ -407,8 +407,8 @@ void PosixSettingsDialog::RefreshConnectionUi() {
         btnOk_->setEnabled(false);
     } else {
         btnConnect_->setText(working_.IsConnected()
-            ? WToQ(LText(lang, L"Hesabı Yeniden Bağla", L"Reconnect Account"))
-            : WToQ(LText(lang, L"Google Hesabını Bağla", L"Connect Google Account")));
+            ? WToQ(LText(lang, L"Hesabı Yeniden Bağla (Tarayıcıda Aç)", L"Reconnect Account (Open Browser)"))
+            : WToQ(LText(lang, L"Google Hesabını Bağla (Tarayıcıda Aç)", L"Connect Google Account (Open Browser)")));
         btnDisconnect_->setEnabled(working_.IsConnected());
         btnOk_->setEnabled(true);
         if (working_.IsConnected()) {
@@ -478,8 +478,12 @@ void PosixSettingsDialog::OnToggleConnect() {
     working_.clientId = editClientId_->text().trimmed().toStdString();
     working_.clientSecret = editClientSecret_->text().trimmed().toStdString();
     if (working_.clientId.empty()) {
-        QMessageBox::warning(this, QStringLiteral("OpenLightshot"),
-            WToQ(LText(working_.language, L"Önce Client ID girin veya OAuth JSON yükleyin.", L"Enter Client ID or import OAuth JSON first.")));
+        if (QMessageBox::question(this, QStringLiteral("OpenLightshot — Google Drive"),
+                WToQ(LText(working_.language,
+                    L"Tarayıcıdan Google oturumu açmak için önce bir Google OAuth Client ID gerekir (tek seferlik, ücretsiz).\n\nGoogle Cloud Console varsayılan tarayıcınızda açılsın mı?",
+                    L"A Google OAuth Client ID is required once to open Google sign-in in your browser.\n\nOpen Google Cloud Console now?"))) == QMessageBox::Yes) {
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://console.cloud.google.com/apis/credentials")));
+        }
         return;
     }
     oauthRunning_ = true;

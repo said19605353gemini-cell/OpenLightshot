@@ -88,11 +88,22 @@ int main(int argc, char* argv[]) {
 
     auto startUpload = [&](const QByteArray& png, int w, int h, bool pub, ols::PosixUploadAction act) {
         if (!cfg.IsConnected()) {
-            QMessageBox::information(nullptr, QStringLiteral("OpenLightshot"),
-                QString::fromWCharArray(ols::LText(cfg.language,
-                    L"Google Drive hesabınız henüz bağlı değil. Seçenekler -> Google Drive sekmesinden bağlayabilirsiniz.",
-                    L"Your Google Drive account is not connected yet. Connect it in Options -> Google Drive.")));
-            return;
+            if (!cfg.clientId.empty()) {
+                toast.ShowProgress(QString::fromWCharArray(ols::LText(cfg.language,
+                    L"Google oturumu için varsayılan tarayıcı açılıyor...",
+                    L"Opening default browser for Google sign-in...")), cfg.language);
+                QString oauthErr;
+                if (!drive.StartOAuthFlow(cfg, oauthErr)) {
+                    toast.ShowError(oauthErr, cfg.language);
+                    return;
+                }
+            } else {
+                QMessageBox::information(nullptr, QStringLiteral("OpenLightshot"),
+                    QString::fromWCharArray(ols::LText(cfg.language,
+                        L"Google Drive hesabınız henüz bağlı değil. Seçenekler -> Google Drive sekmesinden OAuth JSON yükleyip bağlayabilirsiniz.",
+                        L"Your Google Drive account is not connected yet. Import OAuth JSON and connect in Options -> Google Drive.")));
+                return;
+            }
         }
         toast.ShowProgress(QString::fromWCharArray(ols::LText(cfg.language, L"Google Drive'a yükleniyor...", L"Uploading to Google Drive...")), cfg.language);
 

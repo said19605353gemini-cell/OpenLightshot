@@ -6,6 +6,7 @@
 #include "win7_compat.h"
 #include <commctrl.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <algorithm>
 #include <cstdio>
@@ -130,9 +131,14 @@ void SettingsDialog::Open(
     HWND ownerHwnd,
     const AppConfig& config,
     void(*onSaved)(const AppConfig&, void*),
-    void* userData) {
+    void* userData,
+    int initialTab) {
 
     if (hwnd_) {
+        if (initialTab >= 0 && initialTab < 5 && tabCtrl_) {
+            TabCtrl_SetCurSel(tabCtrl_, initialTab);
+            SwitchTab(initialTab);
+        }
         SetForegroundWindow(hwnd_);
         return;
     }
@@ -142,7 +148,7 @@ void SettingsDialog::Open(
     workingCfg_ = config;
     onSaved_ = onSaved;
     userData_ = userData;
-    activeTab_ = 0;
+    activeTab_ = (initialTab >= 0 && initialTab < 5) ? initialTab : 0;
     for (int i = 0; i < 5; ++i) tabCtrls_[i].clear();
 
     WNDCLASSEXW wc{};
@@ -473,7 +479,8 @@ void SettingsDialog::CreateControls() {
 
     SetWindowPos(tabCtrl_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
-    SwitchTab(0);
+    TabCtrl_SetCurSel(tabCtrl_, activeTab_);
+    SwitchTab(activeTab_);
     RefreshConnectionUi();
     RefreshLinkModeUi();
     RefreshGeneralUi();
@@ -580,8 +587,8 @@ void SettingsDialog::RefreshConnectionUi() {
         EnableWindow(btnSave_, FALSE);
     } else {
         SetWindowTextW(btnConnect_, workingCfg_.IsConnected()
-            ? LText(lang, L"Hesabı Yeniden Bağla", L"Reconnect Account")
-            : LText(lang, L"Google Hesabını Bağla", L"Connect Google Account"));
+            ? LText(lang, L"Hesabı Yeniden Bağla (Tarayıcıda Aç)", L"Reconnect Account (Open Browser)")
+            : LText(lang, L"Google Hesabını Bağla (Tarayıcıda Aç)", L"Connect Google Account (Open Browser)"));
         EnableWindow(btnDisconnect_, workingCfg_.IsConnected() ? TRUE : FALSE);
         EnableWindow(btnSave_, TRUE);
     }
@@ -703,11 +710,17 @@ void SettingsDialog::OnToggleConnect() {
     workingCfg_.clientId = WideToUtf8(GetWindowTextStr(editClientId_));
     workingCfg_.clientSecret = WideToUtf8(GetWindowTextStr(editClientSecret_));
     if (workingCfg_.clientId.empty()) {
-        MessageBoxW(hwnd_,
+        int ans = MessageBoxW(hwnd_,
             LText(workingCfg_.language,
-                L"Lütfen önce Google OAuth Client ID girin veya 'OAuth JSON Yükle...' ile JSON dosyanızı seçin.",
-                L"Please enter Google OAuth Client ID or import your OAuth JSON file first."),
-            L"OpenLightshot", MB_ICONWARNING | MB_OK);
+                L"Tarayıcıdan Google oturumu açmak için önce bir Google OAuth Client ID gerekir (tek seferlik, ücretsiz).\n\n"
+                L"1. Google Cloud Console'da 'Desktop app' OAuth Client ID oluşturun ve JSON'u 'OAuth JSON Yükle...' ile seçin.\n\n"
+                L"Google Cloud Console tarayıcıda açılsın mı?",
+                L"A Google OAuth Client ID is required once to open Google sign-in in your browser.\n\n"
+                L"Open Google Cloud Console in your default browser now?"),
+            L"OpenLightshot — Google Drive", MB_ICONINFORMATION | MB_YESNO);
+        if (ans == IDYES) {
+            ShellExecuteW(nullptr, L"open", L"https://console.cloud.google.com/apis/credentials", nullptr, nullptr, SW_SHOWNORMAL);
+        }
         return;
     }
 

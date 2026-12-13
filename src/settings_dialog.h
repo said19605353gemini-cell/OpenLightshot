@@ -13,7 +13,7 @@ public:
     ~SettingsDialog();
 
     bool IsOpen() const { return hwnd_ != nullptr; }
-    void Open(HINSTANCE hInst, HWND ownerHwnd, const AppConfig& config, void(*onSaved)(const AppConfig&, void*), void* userData);
+    void Open(HINSTANCE hInst, HWND ownerHwnd, const AppConfig& config, void(*onSaved)(const AppConfig&, void*), void* userData, int initialTab = 0);
     void Close();
 
 private:

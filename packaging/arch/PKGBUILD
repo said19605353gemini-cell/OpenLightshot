@@ -7,11 +7,19 @@ url="https://github.com/said19605353gemini-cell/OpenLightshot"
 license=('MIT')
 depends=('qt6-base')
 makedepends=('cmake' 'ninja')
+options=('!debug')
 source=()
 
 build() {
   local src_root="${OPENLIGHTSHOT_SRC:-$startdir/../..}"
-  cmake -S "$src_root" -B "$srcdir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  local extra_args=""
+  if [ -n "${OPENLIGHTSHOT_GDRIVE_CLIENT_ID:-}" ]; then
+    extra_args="$extra_args -DOPENLIGHTSHOT_GDRIVE_CLIENT_ID=$OPENLIGHTSHOT_GDRIVE_CLIENT_ID"
+  fi
+  if [ -n "${OPENLIGHTSHOT_GDRIVE_CLIENT_SECRET:-}" ]; then
+    extra_args="$extra_args -DOPENLIGHTSHOT_GDRIVE_CLIENT_SECRET=$OPENLIGHTSHOT_GDRIVE_CLIENT_SECRET"
+  fi
+  cmake -S "$src_root" -B "$srcdir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr $extra_args
   cmake --build "$srcdir/build"
 }
 

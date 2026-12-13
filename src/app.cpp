@@ -19,6 +19,7 @@ constexpr UINT kTrayIconId = 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 10;
 constexpr UINT WM_APP_UPLOAD_PROGRESS = WM_APP + 11;
 constexpr UINT WM_APP_UPLOAD_DONE = WM_APP + 12;
+constexpr UINT WM_APP_DIRECT_OAUTH_DONE = WM_APP + 13;
 
 constexpr int HOTKEY_PRIMARY_ID = 1;
 constexpr int HOTKEY_SECONDARY_ID = 2;
@@ -26,9 +27,21 @@ constexpr int HOTKEY_INSTANT_SAVE_ID = 3;
 constexpr int HOTKEY_INSTANT_UPLOAD_ID = 4;
 
 constexpr int IDM_CAPTURE = 4001;
+constexpr int IDM_CONNECT_GOOGLE = 4005;
 constexpr int IDM_HISTORY = 4002;
 constexpr int IDM_SETTINGS = 4003;
 constexpr int IDM_EXIT = 4004;
+
+struct DirectOAuthThreadCtx {
+    HWND targetHwnd = nullptr;
+    AppConfig config;
+};
+
+struct DirectOAuthDonePayload {
+    bool success = false;
+    AppConfig updatedConfig;
+    std::string errorUtf8;
+};
 
 struct UploadDonePayload {
     bool success = false;
@@ -122,6 +135,11 @@ void App::Shutdown() {
         CloseHandle(uploadThread_);
         uploadThread_ = nullptr;
     }
+    if (directOAuthThread_) {
+        WaitForSingleObject(directOAuthThread_, 2000);
+        CloseHandle(directOAuthThread_);
+        directOAuthThread_ = nullptr;
+    }
     if (hwnd_) {
         HWND h = hwnd_;
         hwnd_ = nullptr;
@@ -182,6 +200,15 @@ void App::ShowTrayMenu() {
 
     const std::string& lang = config_.language;
     AppendMenuW(menu, MF_STRING, IDM_CAPTURE, LText(lang, L"Ekran Görüntüsü Al", L"Take a screenshot"));
+    if (config_.IsConnected()) {
+        std::wstring label = L"Google Drive: " + (config_.accountEmail.empty()
+            ? std::wstring(LText(lang, L"Bağlı", L"Connected"))
+            : Utf8ToWide(config_.accountEmail));
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, label.c_str());
+    } else {
+        AppendMenuW(menu, MF_STRING, IDM_CONNECT_GOOGLE,
+            LText(lang, L"Google Hesabını Bağla (Tarayıcıda Aç)", L"Connect Google Account (Open Browser)"));
+    }
     AppendMenuW(menu, MF_STRING, IDM_HISTORY, LText(lang, L"Yükleme Geçmişi...", L"Upload History..."));
     AppendMenuW(menu, MF_STRING, IDM_SETTINGS, LText(lang, L"Seçenekler...", L"Options..."));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -361,19 +388,23 @@ void App::BeginUploadPng(
         pendingH_ = height;
         pendingSharePublic_ = sharePublic;
         pendingAction_ = action;
+        if (config_.HasOAuthClient()) {
+            StartDirectBrowserOAuth();
+            return;
+        }
         int ans = MessageBoxW(
             hwnd_,
             LText(config_.language,
                 L"Google Drive hesabınız henüz bağlı değil.\n\n"
-                L"Seçenekler -> Google Drive sekmesinden hesabınızı bağladığınızda, çektiğiniz ekran görüntüsü otomatik olarak yüklenip paylaşım linki oluşturulacaktır.\n\n"
-                L"Seçenekler açılsın mı?",
+                L"Seçenekler -> Google Drive sekmesinden OAuth Client ID / JSON yükleyip 'Google Hesabını Bağla'ya bastığınızda varsayılan tarayıcınız açılır ve ekran görüntünüz otomatik yüklenir.\n\n"
+                L"Google Drive ayarları açılsın mı?",
                 L"Your Google Drive account is not connected yet.\n\n"
-                L"Connect your account in Options -> Google Drive to upload this screenshot automatically.\n\n"
-                L"Open Options now?"),
+                L"Configure OAuth Client ID / JSON in Google Drive settings, then your default browser will open for sign-in and upload automatically.\n\n"
+                L"Open Google Drive settings now?"),
             L"OpenLightshot — Google Drive",
             MB_YESNO | MB_ICONINFORMATION);
         if (ans == IDYES) {
-            OpenSettings();
+            OpenSettings(1);
         } else {
             pendingPng_.clear();
         }
@@ -447,8 +478,54 @@ unsigned __stdcall App::UploadWorkerProc(void* param) {
     return 0;
 }
 
-void App::OpenSettings() {
-    settingsDlg_.Open(hInst_, hwnd_, config_, OnSettingsSaved, this);
+void App::OpenSettings(int initialTab) {
+    settingsDlg_.Open(hInst_, hwnd_, config_, OnSettingsSaved, this, initialTab);
+}
+
+unsigned __stdcall App::DirectOAuthWorkerProc(void* param) {
+    auto* ctx = static_cast<DirectOAuthThreadCtx*>(param);
+    auto* res = new DirectOAuthDonePayload();
+    res->updatedConfig = ctx->config;
+    res->success = StartGoogleOAuthFlow(
+        res->updatedConfig,
+        nullptr,
+        UploadProgressBridge,
+        ctx->targetHwnd,
+        res->errorUtf8);
+    HWND target = ctx->targetHwnd;
+    delete ctx;
+    if (target && IsWindow(target)) {
+        PostMessageW(target, WM_APP_DIRECT_OAUTH_DONE, 0, reinterpret_cast<LPARAM>(res));
+    } else {
+        delete res;
+    }
+    return 0;
+}
+
+void App::StartDirectBrowserOAuth() {
+    if (!config_.HasOAuthClient()) {
+        OpenSettings(1);
+        return;
+    }
+    if (directOAuthRunning_) return;
+
+    toast_.ShowProgress(
+        hInst_, hwnd_,
+        config_.language == "en"
+            ? "Opening default browser for Google sign-in..."
+            : "Google oturumu için varsayılan tarayıcı açılıyor...",
+        config_.language);
+
+    auto* ctx = new DirectOAuthThreadCtx();
+    ctx->targetHwnd = hwnd_;
+    ctx->config = config_;
+    directOAuthRunning_ = true;
+    directOAuthThread_ = StartWorkerThread(DirectOAuthWorkerProc, ctx);
+    if (!directOAuthThread_) {
+        delete ctx;
+        directOAuthRunning_ = false;
+        toast_.ShowError(hInst_, hwnd_, "OAuth iş parçacığı başlatılamadı.", OnToastOpenSettings, this, config_.language);
+    }
 }
 
 void App::OpenHistory() {
@@ -619,11 +696,49 @@ LRESULT App::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
 
+    case WM_APP_DIRECT_OAUTH_DONE: {
+        auto* payload = reinterpret_cast<DirectOAuthDonePayload*>(lParam);
+        if (directOAuthThread_) {
+            WaitForSingleObject(directOAuthThread_, 1000);
+            CloseHandle(directOAuthThread_);
+            directOAuthThread_ = nullptr;
+        }
+        directOAuthRunning_ = false;
+        if (payload) {
+            if (payload->success) {
+                config_ = payload->updatedConfig;
+                SaveConfig(config_);
+                if (!pendingPng_.empty()) {
+                    std::vector<uint8_t> queued = std::move(pendingPng_);
+                    int w = pendingW_;
+                    int h = pendingH_;
+                    bool pub = pendingSharePublic_;
+                    UploadAction act = pendingAction_;
+                    pendingPng_.clear();
+                    pendingW_ = 0;
+                    pendingH_ = 0;
+                    BeginUploadPng(queued, w, h, pub, act);
+                } else {
+                    toast_.Close();
+                    ShowTrayBalloon(
+                        L"OpenLightshot",
+                        LText(config_.language, L"Google Drive hesabı bağlandı!", L"Google Drive account connected!"));
+                }
+            } else {
+                pendingPng_.clear();
+                toast_.ShowError(hInst_, hwnd_, payload->errorUtf8, OnToastOpenSettings, this, config_.language);
+            }
+            delete payload;
+        }
+        return 0;
+    }
+
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         if (id == IDM_CAPTURE) { StartCapture(); return 0; }
+        if (id == IDM_CONNECT_GOOGLE) { StartDirectBrowserOAuth(); return 0; }
         if (id == IDM_HISTORY) { OpenHistory(); return 0; }
-        if (id == IDM_SETTINGS) { OpenSettings(); return 0; }
+        if (id == IDM_SETTINGS) { OpenSettings(0); return 0; }
         if (id == IDM_EXIT) {
             PostQuitMessage(0);
             return 0;
