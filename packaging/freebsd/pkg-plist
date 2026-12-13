@@ -1,0 +1,5 @@
+bin/openlightshot
+share/applications/openlightshot.desktop
+share/icons/hicolor/256x256/apps/openlightshot.png
+%%PORTDOCS%%%%DOCSDIR%%/LICENSE
+%%PORTDOCS%%%%DOCSDIR%%/README.md

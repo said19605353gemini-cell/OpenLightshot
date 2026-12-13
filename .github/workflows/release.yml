@@ -1,0 +1,159 @@
+name: Build & Release OpenLightshot
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows (Win7/8.1/10/11 x64 & x86)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure & Build x64
+        run: |
+          cmake -S . -B build-x64 -G "Visual Studio 17 2022" -A x64
+          cmake --build build-x64 --config Release
+
+      - name: Configure & Build x86
+        run: |
+          cmake -S . -B build-x86 -G "Visual Studio 17 2022" -A Win32
+          cmake --build build-x86 --config Release --target OpenLightshot
+
+      - name: Run Unit Tests & Self-Test
+        run: |
+          .\build-x64\Release\OpenLightshotTests.exe
+          $p1 = Start-Process -FilePath ".\build-x64\Release\OpenLightshot.exe" -ArgumentList "--self-test" -Wait -PassThru
+          if ($p1.ExitCode -ne 0) { exit $p1.ExitCode }
+          $p2 = Start-Process -FilePath ".\build-x86\Release\OpenLightshot.exe" -ArgumentList "--self-test" -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { exit $p2.ExitCode }
+
+      - name: Package Windows ZIPs
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-win/x64, dist-win/x86 | Out-Null
+          Copy-Item build-x64/Release/OpenLightshot.exe, LICENSE, README.md dist-win/x64/
+          Copy-Item build-x86/Release/OpenLightshot.exe, LICENSE, README.md dist-win/x86/
+          Compress-Archive -Path dist-win/x64/* -DestinationPath OpenLightshot-Windows-x64.zip -Force
+          Compress-Archive -Path dist-win/x86/* -DestinationPath OpenLightshot-Windows-x86.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: |
+            OpenLightshot-Windows-x64.zip
+            OpenLightshot-Windows-x86.zip
+
+  debian:
+    name: Linux & Debian (.deb / .tar.gz)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt6 & build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ qt6-base-dev dpkg-dev file
+
+      - name: Build & Test
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build-linux
+          ./build-linux/OpenLightshotTests
+          QT_QPA_PLATFORM=offscreen ./build-linux/openlightshot --self-test
+
+      - name: Create .deb & .tar.gz packages
+        run: |
+          cd build-linux
+          cpack -G DEB
+          cpack -G TGZ
+          mkdir -p ../dist-debian
+          mv openlightshot_*.deb ../dist-debian/OpenLightshot-Debian-Ubuntu-amd64.deb
+          mv openlightshot-*.tar.gz ../dist-debian/OpenLightshot-Linux-x86_64.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-packages
+          path: dist-debian/*
+
+  archlinux:
+    name: Arch Linux (.pkg.tar.zst)
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Arch build dependencies
+        run: |
+          pacman -Syu --noconfirm base-devel cmake ninja qt6-base
+
+      - name: Build & Package with makepkg
+        run: |
+          useradd -m builder
+          mkdir -p /tmp/archbuild dist-arch
+          cp packaging/arch/PKGBUILD /tmp/archbuild/PKGBUILD
+          chown -R builder:builder /tmp/archbuild
+          chmod -R a+rX "$PWD"
+          su - builder -c "cd /tmp/archbuild && OPENLIGHTSHOT_SRC='$PWD' makepkg -f --noconfirm"
+          cp /tmp/archbuild/openlightshot-*.pkg.tar.zst dist-arch/OpenLightshot-ArchLinux-x86_64.pkg.tar.zst
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-packages
+          path: dist-arch/*
+
+  freebsd:
+    name: FreeBSD (.pkg / .tar.xz)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build & Package on FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y cmake ninja qt6-base
+          run: |
+            cmake -S . -B build-freebsd -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
+            cmake --build build-freebsd
+            ./build-freebsd/OpenLightshotTests
+            QT_QPA_PLATFORM=offscreen ./build-freebsd/openlightshot --self-test
+            sh packaging/freebsd/build-pkg.sh build-freebsd dist-freebsd
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: freebsd-packages
+          path: dist-freebsd/*
+
+  release:
+    name: Publish GitHub Release
+    needs: [windows, debian, archlinux, freebsd]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Flatten & Generate SHA256SUMS
+        run: |
+          mkdir -p release-files
+          find release-artifacts -type f -exec mv -t release-files {} +
+          cp packaging/arch/PKGBUILD release-files/PKGBUILD
+          cp packaging/openbsd/Makefile release-files/OpenBSD-Port-Makefile
+          (cd release-files && sha256sum * > SHA256SUMS.txt)
+          ls -la release-files
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-files/*

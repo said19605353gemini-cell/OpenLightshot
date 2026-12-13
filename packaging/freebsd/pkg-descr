@@ -1,0 +1,3 @@
+OpenLightshot is an open-source, lightweight C++ screenshot and annotation
+tool inspired by Lightshot, with built-in Google Drive OAuth 2.0 + PKCE
+upload and public/private shareable link creation.

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OpenLightshot
+GenericName=Screenshot & Google Drive Sharing
+Comment=Take screenshots, annotate and share via Google Drive links
+Comment[tr]=Ekran görüntüsü alın, düzenleyin ve Google Drive üzerinden paylaşın
+Exec=openlightshot
+Icon=openlightshot
+Terminal=false
+Categories=Utility;Graphics;Qt;
+Keywords=screenshot;capture;lightshot;gdrive;

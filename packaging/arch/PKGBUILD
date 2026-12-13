@@ -1,0 +1,26 @@
+pkgname=openlightshot
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Open-source Lightshot clone with Google Drive public/private link sharing"
+arch=('x86_64')
+url="https://github.com/said19605353gemini-cell/OpenLightshot"
+license=('MIT')
+depends=('qt6-base')
+makedepends=('cmake' 'ninja')
+source=()
+
+build() {
+  local src_root="${OPENLIGHTSHOT_SRC:-$startdir/../..}"
+  cmake -S "$src_root" -B "$srcdir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+
+check() {
+  "$srcdir/build/OpenLightshotTests"
+  QT_QPA_PLATFORM=offscreen "$srcdir/build/openlightshot" --self-test
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  install -Dm644 "${OPENLIGHTSHOT_SRC:-$startdir/../..}/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,17 @@
+build/
+build-*/
+CMakeFiles/
+CMakeCache.txt
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.log
+*.pkg.tar.zst
+*.pkg
+*.deb
+*.tar.gz
+*.tar.xz
+*.zip
+pkg/
+src-pkg/

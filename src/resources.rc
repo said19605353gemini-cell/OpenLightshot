@@ -1,0 +1,38 @@
+#include <windows.h>
+#include "resource.h"
+
+IDI_APP_ICON ICON "../assets/app.ico"
+IDR_APP_MANIFEST RT_MANIFEST "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "OpenLightshot Contributors"
+            VALUE "FileDescription", "OpenLightshot - Open Source Screenshot & Google Drive Tool"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "OpenLightshot"
+            VALUE "LegalCopyright", "MIT License"
+            VALUE "OriginalFilename", "OpenLightshot.exe"
+            VALUE "ProductName", "OpenLightshot"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
