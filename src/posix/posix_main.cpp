@@ -63,7 +63,7 @@ int RunSelfTest() {
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("OpenLightshot"));
-    app.setApplicationVersion(QStringLiteral("1.1.0"));
+    app.setApplicationVersion(QStringLiteral("1.1.1"));
 
     for (int i = 1; i < argc; ++i) {
         if (QString::fromLocal8Bit(argv[i]) == QStringLiteral("--self-test")) {
@@ -160,12 +160,18 @@ int main(int argc, char* argv[]) {
         }
     };
 
+    QAction* actAutoStart = nullptr;
     auto openSettings = [&]() {
         auto* dlg = new ols::PosixSettingsDialog(cfg);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
         QObject::connect(dlg, &ols::PosixSettingsDialog::configSaved, [&](const ols::PosixConfig& nc) {
             cfg = nc;
             ols::ApplyPosixProxy(cfg);
+            if (actAutoStart) {
+                const bool prevBlock = actAutoStart->blockSignals(true);
+                actAutoStart->setChecked(ols::IsPosixAutoStartEnabled());
+                actAutoStart->blockSignals(prevBlock);
+            }
         });
         dlg->show();
         dlg->raise();
@@ -209,6 +215,9 @@ int main(int argc, char* argv[]) {
     QAction* actCap = menu->addAction(QString::fromWCharArray(ols::LText(cfg.language, L"Ekran Görüntüsü Al", L"Take a screenshot")));
     QAction* actHist = menu->addAction(QString::fromWCharArray(ols::LText(cfg.language, L"Yükleme Geçmişi...", L"Upload History...")));
     QAction* actOpt = menu->addAction(QString::fromWCharArray(ols::LText(cfg.language, L"Seçenekler...", L"Options...")));
+    actAutoStart = menu->addAction(QString::fromWCharArray(ols::LText(cfg.language, L"Sistem yeniden başladığında çalıştır", L"Run automatically at login")));
+    actAutoStart->setCheckable(true);
+    actAutoStart->setChecked(ols::IsPosixAutoStartEnabled());
     menu->addSeparator();
     QAction* actExit = menu->addAction(QString::fromWCharArray(ols::LText(cfg.language, L"Çıkış", L"Exit")));
 
@@ -219,6 +228,9 @@ int main(int argc, char* argv[]) {
         hd->show();
     });
     QObject::connect(actOpt, &QAction::triggered, openSettings);
+    QObject::connect(actAutoStart, &QAction::toggled, [&](bool on) {
+        ols::SetPosixAutoStartEnabled(on, QCoreApplication::applicationFilePath().toStdString());
+    });
     QObject::connect(actExit, &QAction::triggered, &app, &QCoreApplication::quit);
     QObject::connect(&tray, &QSystemTrayIcon::activated, [&](QSystemTrayIcon::ActivationReason r) {
         if (r == QSystemTrayIcon::Trigger || r == QSystemTrayIcon::DoubleClick) startCapture();

@@ -31,6 +31,7 @@ constexpr int IDM_CONNECT_GOOGLE = 4005;
 constexpr int IDM_SETUP_SCRIPT = 4006;
 constexpr int IDM_HISTORY = 4002;
 constexpr int IDM_SETTINGS = 4003;
+constexpr int IDM_AUTOSTART = 4007;
 constexpr int IDM_EXIT = 4004;
 
 struct DirectOAuthThreadCtx {
@@ -78,6 +79,7 @@ App::~App() {
 bool App::Initialize(HINSTANCE hInst) {
     hInst_ = hInst;
     LoadConfig(config_);
+    RefreshAutoStartPathIfEnabled();
     ApplyProxySettings();
 
     taskbarCreatedMsg_ = RegisterWindowMessageW(L"TaskbarCreated");
@@ -219,6 +221,9 @@ void App::ShowTrayMenu() {
     }
     AppendMenuW(menu, MF_STRING, IDM_HISTORY, LText(lang, L"Yükleme Geçmişi...", L"Upload History..."));
     AppendMenuW(menu, MF_STRING, IDM_SETTINGS, LText(lang, L"Seçenekler...", L"Options..."));
+    UINT autoFlags = MF_STRING | (IsAutoStartEnabled() ? MF_CHECKED : MF_UNCHECKED);
+    AppendMenuW(menu, autoFlags, IDM_AUTOSTART,
+        LText(lang, L"Windows yeniden başladığında çalıştır", L"Run when Windows starts"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_EXIT, LText(lang, L"Çıkış", L"Exit"));
     SetMenuDefaultItem(menu, IDM_CAPTURE, FALSE);
@@ -748,6 +753,21 @@ LRESULT App::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         if (id == IDM_SETUP_SCRIPT) { OpenSettings(1); return 0; }
         if (id == IDM_HISTORY) { OpenHistory(); return 0; }
         if (id == IDM_SETTINGS) { OpenSettings(0); return 0; }
+        if (id == IDM_AUTOSTART) {
+            bool wantEnable = !IsAutoStartEnabled();
+            if (SetAutoStartEnabled(wantEnable)) {
+                ShowTrayBalloon(
+                    L"OpenLightshot",
+                    wantEnable
+                        ? LText(config_.language, L"Windows yeniden başladığında otomatik çalışacak.", L"Will start automatically with Windows.")
+                        : LText(config_.language, L"Windows başlangıcında otomatik çalışma kapatıldı.", L"Automatic start with Windows disabled."));
+            } else {
+                ShowTrayBalloon(
+                    L"OpenLightshot",
+                    LText(config_.language, L"Başlangıç ayarı kayıt defterine yazılamadı.", L"Could not update Windows startup setting."));
+            }
+            return 0;
+        }
         if (id == IDM_EXIT) {
             PostQuitMessage(0);
             return 0;

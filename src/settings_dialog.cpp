@@ -336,7 +336,7 @@ void SettingsDialog::CreateControls() {
     SendMessageW(chkCaptureCursor_, BM_SETCHECK, workingCfg_.captureCursor ? BST_CHECKED : BST_UNCHECKED, 0);
 
     chkAutoStart_ = mkCtrl(0, L"BUTTON",
-        LText(lang, L"Windows başlangıcında otomatik başlat", L"Start automatically with Windows"),
+        LText(lang, L"Windows yeniden başladığında otomatik çalıştır", L"Run automatically when Windows starts"),
         WS_TABSTOP | BS_AUTOCHECKBOX, 0, px, py + S(150), pw, S(22), IDC_SET_AUTOSTART);
     SendMessageW(chkAutoStart_, BM_SETCHECK, IsAutoStartEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
 
@@ -933,7 +933,13 @@ void SettingsDialog::OnSave() {
     workingCfg_.proxyUser = WideToUtf8(GetWindowTextStr(editProxyUser_));
     workingCfg_.proxyPass = WideToUtf8(GetWindowTextStr(editProxyPass_));
 
-    SetAutoStartEnabled(autoStart);
+    if (!SetAutoStartEnabled(autoStart)) {
+        MessageBoxW(hwnd_,
+            LText(workingCfg_.language,
+                L"Windows başlangıç ayarı kayıt defterine yazılamadı.",
+                L"Could not update the Windows startup registry setting."),
+            L"OpenLightshot", MB_ICONWARNING | MB_OK);
+    }
     SaveConfig(workingCfg_);
 
     auto cb = onSaved_;

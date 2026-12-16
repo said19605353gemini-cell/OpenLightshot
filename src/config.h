@@ -99,5 +99,6 @@ std::string GenerateScreenshotFileName(const std::string& ext = "png");
 // Startup shortcut in HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 bool IsAutoStartEnabled();
 bool SetAutoStartEnabled(bool enable);
+void RefreshAutoStartPathIfEnabled();
 
 } // namespace ols

@@ -9,6 +9,7 @@ namespace ols {
 
 namespace {
 constexpr wchar_t kRunRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kStartupApprovedRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 constexpr wchar_t kRunValueName[] = L"OpenLightshot";
 } // namespace
 
@@ -333,12 +334,29 @@ bool IsAutoStartEnabled() {
     DWORD size = 0;
     LONG res = RegQueryValueExW(hKey, kRunValueName, nullptr, &type, nullptr, &size);
     RegCloseKey(hKey);
-    return res == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ) && size > sizeof(wchar_t);
+    if (res != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || size <= sizeof(wchar_t)) {
+        return false;
+    }
+
+    // Windows 8.1/10/11 Task Manager disables Run entries via StartupApproved\Run (odd first byte = disabled)
+    HKEY hAppKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kStartupApprovedRunKey, 0, KEY_READ, &hAppKey) == ERROR_SUCCESS) {
+        BYTE data[32] = {};
+        DWORD appType = 0;
+        DWORD appSize = sizeof(data);
+        LONG appRes = RegQueryValueExW(hAppKey, kRunValueName, nullptr, &appType, data, &appSize);
+        RegCloseKey(hAppKey);
+        if (appRes == ERROR_SUCCESS && appType == REG_BINARY && appSize >= 1 && (data[0] & 0x01) != 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool SetAutoStartEnabled(bool enable) {
     HKEY hKey = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunRegKey, 0, KEY_SET_VALUE, &hKey) != ERROR_SUCCESS) {
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunRegKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
         return false;
     }
     LONG res = ERROR_SUCCESS;
@@ -353,7 +371,22 @@ bool SetAutoStartEnabled(bool enable) {
         if (res == ERROR_FILE_NOT_FOUND) res = ERROR_SUCCESS;
     }
     RegCloseKey(hKey);
+
+    if (res == ERROR_SUCCESS && enable) {
+        HKEY hAppKey = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, kStartupApprovedRunKey, 0, KEY_SET_VALUE, &hAppKey) == ERROR_SUCCESS) {
+            LONG delRes = RegDeleteValueW(hAppKey, kRunValueName);
+            (void)delRes;
+            RegCloseKey(hAppKey);
+        }
+    }
     return res == ERROR_SUCCESS;
+}
+
+void RefreshAutoStartPathIfEnabled() {
+    if (IsAutoStartEnabled()) {
+        SetAutoStartEnabled(true);
+    }
 }
 
 } // namespace ols

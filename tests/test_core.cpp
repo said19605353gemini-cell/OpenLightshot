@@ -203,6 +203,20 @@ void TestDriveAuthModesAndAppsScriptParser() {
           "ParseAppsScriptUploadResponse rejects ok:false with error message");
 }
 
+void TestWindowsAutoStartRoundtrip() {
+    using namespace ols;
+    const bool originalState = IsAutoStartEnabled();
+    struct RestoreGuard {
+        bool orig;
+        ~RestoreGuard() { SetAutoStartEnabled(orig); }
+    } restore{ originalState };
+
+    Check(SetAutoStartEnabled(true), "SetAutoStartEnabled(true) succeeds");
+    Check(IsAutoStartEnabled(), "IsAutoStartEnabled() returns true after enabling");
+    Check(SetAutoStartEnabled(false), "SetAutoStartEnabled(false) succeeds");
+    Check(!IsAutoStartEnabled(), "IsAutoStartEnabled() returns false after disabling");
+}
+
 } // namespace
 
 int main() {
@@ -217,6 +231,7 @@ int main() {
     TestGeometryAndPngRender();
     TestConfigDefaultsAndCaptureWithCursor();
     TestDriveAuthModesAndAppsScriptParser();
+    TestWindowsAutoStartRoundtrip();
 
     if (gdipToken) {
         Gdiplus::GdiplusShutdown(gdipToken);
